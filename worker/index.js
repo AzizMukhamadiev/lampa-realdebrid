@@ -29,7 +29,7 @@ export default {
     const origin = request.headers.get("Origin") || "*";
     const headers = cors(origin);
 
-    if (request.method === "OPTIONS") {
+    if (request.method === "GET" && url.pathname === "/") {\n      return new Response(JSON.stringify({ name: "Lampa Real-Debrid relay", status: "ok" }), {\n        status: 200, headers: { ...headers, "Content-Type": "application/json" }\n      });\n    }\n\n    if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers });
     }
 
