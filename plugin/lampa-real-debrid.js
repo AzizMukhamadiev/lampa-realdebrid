@@ -230,58 +230,83 @@
     const data = await responseData(response);
     return data.streams || [];
   }
-  function movieFromEvent(event) {
-    const candidates = [
-      event && event.data && event.data.movie,
-      event && event.object && event.object.movie,
-      event && event.data,
-      event && event.object,
-      event && event.item
-    ];
-    for (const item of candidates) {
-      if (!item || typeof item !== 'object') continue;
-      const title = item.title || item.name || item.original_title || item.original_name;
-      if (title) return {
-        title: String(title),
-        year: String(item.release_date || item.first_air_date || item.year || '').slice(0, 4),
-        id: item.imdb_id || item.id
+  function sourceScreen(object) {
+    const movie = object && object.movie ? object.movie : {};
+    const title = movie.title || movie.name || movie.original_title || movie.original_name || object.title || 'Фильм';
+    const year = String(movie.release_date || movie.first_air_date || movie.year || '').slice(0, 4);
+    let view;
+    function SourcesComponent() {
+      this.create = () => {
+        view = $('<div class="rd-sources" style="padding:1.5em;color:#fff"><h2>Real-Debrid · открытые источники</h2><div class="rd-source-status" style="opacity:.75;margin:1em 0">Поиск: </div><div class="rd-source-list"></div></div>');
+        view.find('h2').after($('<div style="opacity:.65;margin:.3em 0 1em"></div>').text(title + (year ? ' (' + year + ')' : '')));
+        const status = view.find('.rd-source-status');
+        const list = view.find('.rd-source-list');
+        archiveSearch(title, year).then(streams => {
+          status.text(streams.length ? 'Найдено легальных источников: ' + streams.length : 'Совпадений с подтверждённой лицензией не найдено.');
+          streams.forEach(stream => {
+            const item = $('<div class="selector" style="padding:1em;margin:.5em 0;background:rgba(255,255,255,.08);border-radius:8px"></div>');
+            item.text(stream.title + (stream.year ? ' (' + stream.year + ')' : '') + ' · ' + stream.quality + ' · Internet Archive');
+            item.on('hover:enter click', () => {
+              if (!Lampa.Player || typeof Lampa.Player.play !== 'function') {
+                notify('В этой сборке Lampa не найден совместимый Player API.');
+                return;
+              }
+              Lampa.Player.play({ url: stream.url, title: stream.title, quality: stream.quality });
+            });
+            list.append(item);
+          });
+        }).catch(error => status.text('Ошибка поиска: ' + error.message));
+        return view;
       };
+      this.start = () => {};
+      this.stop = () => {};
+      this.render = () => view;
+      this.destroy = () => { if (view) view.remove(); };
     }
-    return null;
-  }
-  function addFullSources(event) {
-    if (!event || !event.body || !window.$) return;
-    const movie = movieFromEvent(event);
-    if (!movie) return;
-    const body = $(event.body);
-    if (!body.length || body.find('.rd-full-sources').length) return;
-    const section = $('<div class="rd-full-sources" style="padding:1.2em;margin:1em 0;background:rgba(255,255,255,.06);border-radius:12px;color:#fff">' +
-      '<div style="font-size:1.25em;font-weight:600;margin-bottom:.6em">Открытые источники · Real-Debrid</div>' +
-      '<div class="rd-full-status" style="opacity:.75;margin-bottom:.7em">Поиск легальных источников…</div>' +
-      '<div class="rd-full-results"></div></div>');
-    body.append(section);
-    const status = section.find('.rd-full-status');
-    archiveSearch(movie.title, movie.year).then(streams => {
-      status.text(streams.length ? 'Найдено источников: ' + streams.length : 'В открытом каталоге совпадений с подтверждённой лицензией нет.');
-      streams.forEach(stream => {
-        const button = $('<div class="selector" style="padding:.8em;margin:.4em 0;background:rgba(255,255,255,.08);border-radius:8px"></div>');
-        button.text(stream.title + (stream.year ? ' (' + stream.year + ')' : '') + ' · ' + stream.quality + ' · Internet Archive');
-        button.on('hover:enter click', () => {
-          if (!Lampa.Player || typeof Lampa.Player.play !== 'function') {
-            notify('В этой сборке Lampa не найден совместимый Player API.');
-            return;
-          }
-          Lampa.Player.play({ url: stream.url, title: stream.title, quality: stream.quality });
-        });
-        section.find('.rd-full-results').append(button);
-      });
-    }).catch(error => status.text('Ошибка поиска: ' + error.message));
-  }
-  function bindFullPage() {
-    if (!Lampa.Listener || !Lampa.Listener.follow) return;
-    Lampa.Listener.follow('full', event => {
-      if (event.type === 'complite') addFullSources(event);
+    Lampa.Activity.push({
+      url: '',
+      title: 'Real-Debrid · ' + title,
+      component: 'lampa_rd_sources',
+      movie,
+      page: 1
     });
+  }
+  function registerSource() {
+    if (!Lampa.Manifest) return;
+    Lampa.Component.add('lampa_rd_sources', function(object) {
+      const movie = object && object.movie ? object.movie : {};
+      let view;
+      this.create = () => {
+        const title = movie.title || movie.name || movie.original_title || movie.original_name || 'Фильм';
+        const year = String(movie.release_date || movie.first_air_date || movie.year || '').slice(0, 4);
+        view = $('<div class="rd-sources" style="padding:1.5em;color:#fff"><h2>Real-Debrid · открытые источники</h2><div class="rd-source-status" style="opacity:.75;margin:1em 0">Поиск…</div><div class="rd-source-list"></div></div>');
+        view.find('h2').after($('<div style="opacity:.65;margin:.3em 0 1em"></div>').text(title + (year ? ' (' + year + ')' : '')));
+        const status = view.find('.rd-source-status');
+        const list = view.find('.rd-source-list');
+        archiveSearch(title, year).then(streams => {
+          status.text(streams.length ? 'Найдено источников: ' + streams.length : 'Совпадений с подтверждённой лицензией не найдено.');
+          streams.forEach(stream => {
+            const item = $('<div class="selector" style="padding:1em;margin:.5em 0;background:rgba(255,255,255,.08);border-radius:8px"></div>');
+            item.text(stream.title + (stream.year ? ' (' + stream.year + ')' : '') + ' · ' + stream.quality + ' · Internet Archive');
+            item.on('hover:enter click', () => {
+              if (!Lampa.Player || typeof Lampa.Player.play !== 'function') return notify('Плеер Lampa недоступен.');
+              Lampa.Player.play({ url: stream.url, title: stream.title, quality: stream.quality });
+            });
+            list.append(item);
+          });
+        }).catch(error => status.text('Ошибка поиска: ' + error.message));
+        return view;
+      };
+      this.start = () => {};
+      this.stop = () => {};
+      this.render = () => view;
+      this.destroy = () => { if (view) view.remove(); };
+    });
+    Lampa.Manifest.plugins = {
+      type: 'video',
+      onContextMenu: card => ({ title: 'Real-Debrid · Поиск источников' }),
+      onContextLauch: card => sourceScreen({ movie: card, title: card.title || card.name })
+    };
   }
 
   function init() {
@@ -291,7 +316,7 @@
         Lampa.Activity.push({ title: 'Real-Debrid', component: 'lampa_rd_panel', page: 1 });
       });
     }
-    bindFullPage();
+    registerSource();
     console.log('[Lampa Real-Debrid] initialized ' + VERSION);
   }
   if (window.appready) init();
