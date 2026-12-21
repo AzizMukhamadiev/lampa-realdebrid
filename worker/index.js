@@ -35,6 +35,66 @@ export default {
       });
     }
 
+    if (request.method === "GET" && url.pathname === "/catalog/search") {
+      const title = (url.searchParams.get("title") || "").trim().slice(0, 160);
+      const year = (url.searchParams.get("year") || "").trim();
+      if (!title) return new Response(JSON.stringify({ error: "title_required", streams: [] }), {
+        status: 400, headers: { ...headers, "Content-Type": "application/json" }
+      });
+      try {
+        const q = 'mediatype:movies AND title:("' + title.replace(/["\\\\]/g, " ") + '")';
+        const searchUrl = new URL("https://archive.org/advancedsearch.php");
+        searchUrl.searchParams.set("q", q);
+        ["identifier","title","year","licenseurl","description"].forEach(f => searchUrl.searchParams.append("fl[]", f));
+        searchUrl.searchParams.set("rows", "12");
+        searchUrl.searchParams.set("output", "json");
+        const found = await fetch(searchUrl.toString(), { headers: { "Accept": "application/json" } });
+        if (!found.ok) throw new Error("Archive search HTTP " + found.status);
+        const payload = await found.json();
+        const docs = (payload.response && payload.response.docs) || [];
+        const streams = [];
+        for (const item of docs.slice(0, 12)) {
+          const license = String(item.licenseurl || "").toLowerCase();
+          const permitted = license.includes("creativecommons.org/publicdomain") ||
+            license.includes("creativecommons.org/licenses/by/") ||
+            license.includes("creativecommons.org/licenses/by-sa/") ||
+            license.includes("creativecommons.org/publicdomain/zero");
+          if (!permitted || !item.identifier) continue;
+          const metaResponse = await fetch("https://archive.org/metadata/" + encodeURIComponent(item.identifier));
+          if (!metaResponse.ok) continue;
+          const metadata = await metaResponse.json();
+          const files = (metadata.files || []).filter(file => {
+            const name = String(file.name || "").toLowerCase();
+            return /\\.(mp4|m4v|webm|ogv)$/.test(name) &&
+              !file.name.includes("__ia_thumb") && !file.source?.includes("metadata");
+          }).sort((a,b) => {
+            const score = f => (String(f.name).toLowerCase().endsWith(".mp4") ? 10 : 0) +
+              (Number(f.height) || 0) / 1000;
+            return score(b) - score(a);
+          });
+          if (!files.length) continue;
+          const file = files[0];
+          streams.push({
+            title: item.title || item.identifier,
+            year: item.year || "",
+            license: item.licenseurl,
+            url: "https://archive.org/download/" + encodeURIComponent(item.identifier) + "/" +
+              file.name.split("/").map(encodeURIComponent).join("/"),
+            quality: file.height ? String(file.height) + "p" : "Archive",
+            filename: file.name
+          });
+          if (streams.length >= 8) break;
+        }
+        return new Response(JSON.stringify({ streams }), {
+          status: 200, headers: { ...headers, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: "archive_search_failed", message: error.message, streams: [] }), {
+          status: 502, headers: { ...headers, "Content-Type": "application/json" }
+        });
+      }
+    }
+
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers });
     }
