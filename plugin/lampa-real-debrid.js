@@ -3,7 +3,7 @@
   if (window.__lampaRealDebridLoaded) return;
   window.__lampaRealDebridLoaded = true;
 
-  const VERSION = '0.1.2';
+  const VERSION = '0.2.0';
   const API = 'https://lampa-real-debrid.azizmukhamadiev.workers.dev/rest/1.0';
   const OAUTH = 'https://lampa-real-debrid.azizmukhamadiev.workers.dev/oauth/v2';
   const OPEN_SOURCE_CLIENT_ID = 'X245A4XAIBGVM';
@@ -220,6 +220,70 @@
     this.render = () => view;
     this.destroy = () => { if (view) view.remove(); };
   }
+
+  const WORKER = 'https://lampa-real-debrid.azizmukhamadiev.workers.dev';
+  async function archiveSearch(title, year) {
+    const url = new URL(WORKER + '/catalog/search');
+    url.searchParams.set('title', title);
+    if (year) url.searchParams.set('year', year);
+    const response = await fetch(url.toString());
+    const data = await responseData(response);
+    return data.streams || [];
+  }
+  function movieFromEvent(event) {
+    const candidates = [
+      event && event.data && event.data.movie,
+      event && event.object && event.object.movie,
+      event && event.data,
+      event && event.object,
+      event && event.item
+    ];
+    for (const item of candidates) {
+      if (!item || typeof item !== 'object') continue;
+      const title = item.title || item.name || item.original_title || item.original_name;
+      if (title) return {
+        title: String(title),
+        year: String(item.release_date || item.first_air_date || item.year || '').slice(0, 4),
+        id: item.imdb_id || item.id
+      };
+    }
+    return null;
+  }
+  function addFullSources(event) {
+    if (!event || !event.body || !window.$) return;
+    const movie = movieFromEvent(event);
+    if (!movie) return;
+    const body = $(event.body);
+    if (!body.length || body.find('.rd-full-sources').length) return;
+    const section = $('<div class="rd-full-sources" style="padding:1.2em;margin:1em 0;background:rgba(255,255,255,.06);border-radius:12px;color:#fff">' +
+      '<div style="font-size:1.25em;font-weight:600;margin-bottom:.6em">Открытые источники · Real-Debrid</div>' +
+      '<div class="rd-full-status" style="opacity:.75;margin-bottom:.7em">Поиск легальных источников…</div>' +
+      '<div class="rd-full-results"></div></div>');
+    body.append(section);
+    const status = section.find('.rd-full-status');
+    archiveSearch(movie.title, movie.year).then(streams => {
+      status.text(streams.length ? 'Найдено источников: ' + streams.length : 'В открытом каталоге совпадений с подтверждённой лицензией нет.');
+      streams.forEach(stream => {
+        const button = $('<div class="selector" style="padding:.8em;margin:.4em 0;background:rgba(255,255,255,.08);border-radius:8px"></div>');
+        button.text(stream.title + (stream.year ? ' (' + stream.year + ')' : '') + ' · ' + stream.quality + ' · Internet Archive');
+        button.on('hover:enter click', () => {
+          if (!Lampa.Player || typeof Lampa.Player.play !== 'function') {
+            notify('В этой сборке Lampa не найден совместимый Player API.');
+            return;
+          }
+          Lampa.Player.play({ url: stream.url, title: stream.title, quality: stream.quality });
+        });
+        section.find('.rd-full-results').append(button);
+      });
+    }).catch(error => status.text('Ошибка поиска: ' + error.message));
+  }
+  function bindFullPage() {
+    if (!Lampa.Listener || !Lampa.Listener.follow) return;
+    Lampa.Listener.follow('full', event => {
+      if (event.type === 'complite') addFullSources(event);
+    });
+  }
+
   function init() {
     if (Lampa.Component && Lampa.Component.add) Lampa.Component.add('lampa_rd_panel', PanelComponent);
     if (Lampa.Menu && Lampa.Menu.addButton) {
@@ -227,6 +291,7 @@
         Lampa.Activity.push({ title: 'Real-Debrid', component: 'lampa_rd_panel', page: 1 });
       });
     }
+    bindFullPage();
     console.log('[Lampa Real-Debrid] initialized ' + VERSION);
   }
   if (window.appready) init();
