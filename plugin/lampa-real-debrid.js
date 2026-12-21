@@ -8,7 +8,7 @@
   const OAUTH = 'https://api.real-debrid.com/oauth/v2';
   const OPEN_SOURCE_CLIENT_ID = 'X245A4XAIBGVM';
   const KEY = 'lampa_real_debrid_credentials_v1';
-  const VIDEO = /\\.(mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|webm)$/i;
+  const VIDEO = /\.(mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|webm)$/i;
 
   const getSaved = () => {
     try { return Lampa.Storage.get(KEY, null); }
