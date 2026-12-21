@@ -55,7 +55,8 @@ export default {
         const streams = [];
         for (const item of docs.slice(0, 12)) {
           const license = String(item.licenseurl || "").toLowerCase();
-          const permitted = license.includes("creativecommons.org/publicdomain") ||
+          const permitted = license.includes("creativecommons.org/licenses/publicdomain") ||
+            license.includes("creativecommons.org/publicdomain") ||
             license.includes("creativecommons.org/licenses/by/") ||
             license.includes("creativecommons.org/licenses/by-sa/") ||
             license.includes("creativecommons.org/publicdomain/zero");
