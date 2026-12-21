@@ -65,7 +65,7 @@ export default {
           const metadata = await metaResponse.json();
           const files = (metadata.files || []).filter(file => {
             const name = String(file.name || "").toLowerCase();
-            return /\\.(mp4|m4v|webm|ogv)$/.test(name) &&
+            return /\.(mp4|m4v|webm|ogv)$/.test(name) &&
               !file.name.includes("__ia_thumb") && !file.source?.includes("metadata");
           }).sort((a,b) => {
             const score = f => (String(f.name).toLowerCase().endsWith(".mp4") ? 10 : 0) +
