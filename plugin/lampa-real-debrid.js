@@ -3,9 +3,9 @@
   if (window.__lampaRealDebridLoaded) return;
   window.__lampaRealDebridLoaded = true;
 
-  const VERSION = '0.1.1';
-  const API = 'https://api.real-debrid.com/rest/1.0';
-  const OAUTH = 'https://api.real-debrid.com/oauth/v2';
+  const VERSION = '0.1.2';
+  const API = 'https://lampa-real-debrid.azizmukhamadiev.workers.dev/rest/1.0';
+  const OAUTH = 'https://lampa-real-debrid.azizmukhamadiev.workers.dev/oauth/v2';
   const OPEN_SOURCE_CLIENT_ID = 'X245A4XAIBGVM';
   const KEY = 'lampa_real_debrid_credentials_v1';
   const VIDEO = /\.(mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|webm)$/i;
