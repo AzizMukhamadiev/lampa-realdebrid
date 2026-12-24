@@ -3,7 +3,7 @@
   if (window.__lampaRealDebridLoaded) return;
   window.__lampaRealDebridLoaded = true;
 
-  const VERSION = '0.3.0';
+  const VERSION = '0.4.0';
   const API = 'https://lampa-real-debrid.azizmukhamadiev.workers.dev/rest/1.0';
   const OAUTH = 'https://lampa-real-debrid.azizmukhamadiev.workers.dev/oauth/v2';
   const OPEN_SOURCE_CLIENT_ID = 'X245A4XAIBGVM';
@@ -222,6 +222,33 @@
   }
 
   const WORKER = 'https://lampa-real-debrid.azizmukhamadiev.workers.dev';
+  async function archiveTorrentSearch(title, year) {
+    const url = new URL(WORKER + '/catalog/torrents');
+    url.searchParams.set('title', title);
+    if (year) url.searchParams.set('year', year);
+    const response = await fetch(url.toString());
+    const data = await responseData(response);
+    return data.torrents || [];
+  }
+  async function addArchiveTorrent(identifier, setStatus) {
+    const credentials = await getCredentials();
+    setStatus('Отправляем публичный торрент в Real-Debrid…');
+    const response = await fetch(WORKER + '/catalog/add-torrent', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + credentials.access_token
+      },
+      body: JSON.stringify({ identifier })
+    });
+    const added = await responseData(response);
+    if (!added.id) throw new Error('Real-Debrid не вернул ID торрента.');
+    setStatus('Получаем список видеофайлов…');
+    const info = await torrentInfo(added.id);
+    const selected = await selectVideoFiles(info);
+    await playTorrent(selected, setStatus);
+  }
+
   async function archiveSearch(title, year) {
     const url = new URL(WORKER + '/catalog/search');
     url.searchParams.set('title', title);
@@ -250,21 +277,20 @@
       view.find('.rd-source-subtitle').text(title + (year ? ' (' + year + ')' : ''));
       const status = view.find('.rd-source-status');
       const list = view.find('.rd-source-list');
-      archiveSearch(title, year).then(streams => {
-        status.text(streams.length ? 'Найдено источников: ' + streams.length : 'В открытых каталогах нет совпадений с подтверждённой лицензией.');
-        streams.forEach(stream => {
+      archiveTorrentSearch(title, year).then(torrents => {
+        status.text(torrents.length ? 'Найдено публичных торрент-раздач: ' + torrents.length : 'В Internet Archive не найдено подходящих торрент-раздач с подтверждённой лицензией.');
+        torrents.forEach(torrent => {
           const item = $('<div class="selector" style="padding:1em;margin:.5em 0;background:rgba(255,255,255,.08);border-radius:8px"></div>');
-          item.text(stream.title + (stream.year ? ' (' + stream.year + ')' : '') + ' · ' + stream.quality + ' · Internet Archive');
+          item.text(torrent.title + (torrent.year ? ' (' + torrent.year + ')' : '') + ' · Internet Archive · Public Domain / CC');
           item.on('hover:enter', () => {
-            if (!Lampa.Player || typeof Lampa.Player.play !== 'function') {
-              notify('В этой сборке Lampa не найден совместимый Player API.');
-              return;
-            }
-            Lampa.Player.play({ url: stream.url, title: stream.title, quality: stream.quality });
+            status.text('Подключаем торрент к Real-Debrid…');
+            addArchiveTorrent(torrent.identifier, message => status.text(message)).catch(error => {
+              status.text('Ошибка: ' + error.message);
+            });
           });
           list.append(item);
         });
-      }).catch(error => status.text('Ошибка поиска: ' + error.message));
+      }).catch(error => status.text('Ошибка поиска торрентов: ' + error.message));
       return view;
     };
     this.start = () => {};
