@@ -96,6 +96,102 @@ export default {
       }
     }
 
+    if (request.method === "GET" && url.pathname === "/catalog/torrents") {
+      const title = (url.searchParams.get("title") || "").trim().slice(0, 160);
+      if (!title) return new Response(JSON.stringify({ torrents: [] }), {
+        status: 400, headers: { ...headers, "Content-Type": "application/json" }
+      });
+      try {
+        const q = 'mediatype:movies AND format:"Archive BitTorrent" AND title:("' + title.replace(/["\\\\]/g, " ") + '")';
+        const searchUrl = new URL("https://archive.org/advancedsearch.php");
+        searchUrl.searchParams.set("q", q);
+        ["identifier","title","year","licenseurl"].forEach(f => searchUrl.searchParams.append("fl[]", f));
+        searchUrl.searchParams.set("rows", "20");
+        searchUrl.searchParams.set("output", "json");
+        const found = await fetch(searchUrl.toString(), { headers: { "Accept": "application/json" } });
+        if (!found.ok) throw new Error("Archive torrent search HTTP " + found.status);
+        const payload = await found.json();
+        const torrents = [];
+        for (const item of ((payload.response && payload.response.docs) || [])) {
+          const license = String(item.licenseurl || "").toLowerCase();
+          const permitted = license.includes("creativecommons.org/publicdomain") ||
+            license.includes("creativecommons.org/licenses/publicdomain") ||
+            license.includes("creativecommons.org/licenses/by/") ||
+            license.includes("creativecommons.org/licenses/by-sa/");
+          if (!permitted || !item.identifier) continue;
+          const metaResponse = await fetch("https://archive.org/metadata/" + encodeURIComponent(item.identifier));
+          if (!metaResponse.ok) continue;
+          const metadata = await metaResponse.json();
+          const torrentFile = (metadata.files || []).find(file =>
+            String(file.name || "").toLowerCase().endsWith(".torrent") &&
+            !String(file.name || "").toLowerCase().includes("meta"));
+          if (!torrentFile) continue;
+          torrents.push({
+            identifier: item.identifier,
+            title: item.title || item.identifier,
+            year: item.year || "",
+            license: item.licenseurl,
+            torrent_file: torrentFile.name
+          });
+          if (torrents.length >= 10) break;
+        }
+        return new Response(JSON.stringify({ torrents }), {
+          status: 200, headers: { ...headers, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: "archive_torrent_search_failed", message: error.message, torrents: [] }), {
+          status: 502, headers: { ...headers, "Content-Type": "application/json" }
+        });
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/catalog/add-torrent") {
+      const authorization = request.headers.get("Authorization");
+      if (!authorization || !/^Bearer\\s+\\S+$/i.test(authorization)) {
+        return new Response(JSON.stringify({ error: "authorization_required" }), {
+          status: 401, headers: { ...headers, "Content-Type": "application/json" }
+        });
+      }
+      try {
+        const input = await request.json();
+        const identifier = String(input.identifier || "").trim();
+        if (!/^[a-zA-Z0-9._-]{1,120}$/.test(identifier)) throw new Error("Invalid Archive identifier");
+        const metaResponse = await fetch("https://archive.org/metadata/" + encodeURIComponent(identifier));
+        if (!metaResponse.ok) throw new Error("Archive metadata unavailable");
+        const metadata = await metaResponse.json();
+        const license = String(metadata.metadata && metadata.metadata.licenseurl || "").toLowerCase();
+        const permitted = license.includes("creativecommons.org/publicdomain") ||
+          license.includes("creativecommons.org/licenses/publicdomain") ||
+          license.includes("creativecommons.org/licenses/by/") ||
+          license.includes("creativecommons.org/licenses/by-sa/");
+        if (!permitted) throw new Error("License not approved");
+        const torrentFile = (metadata.files || []).find(file =>
+          String(file.name || "").toLowerCase().endsWith(".torrent") &&
+          !String(file.name || "").toLowerCase().includes("meta"));
+        if (!torrentFile) throw new Error("Archive torrent file not found");
+        const torrentUrl = "https://archive.org/download/" + encodeURIComponent(identifier) + "/" +
+          torrentFile.name.split("/").map(encodeURIComponent).join("/");
+        const torrentResponse = await fetch(torrentUrl);
+        if (!torrentResponse.ok) throw new Error("Unable to download Archive torrent");
+        const form = new FormData();
+        form.append("file", await torrentResponse.blob(), torrentFile.name.split("/").pop());
+        const rdResponse = await fetch(RD_ORIGIN + "/rest/1.0/torrents/addTorrent", {
+          method: "PUT",
+          headers: { Authorization: authorization },
+          body: form
+        });
+        const rdBody = await rdResponse.text();
+        return new Response(rdBody, {
+          status: rdResponse.status,
+          headers: { ...headers, "Content-Type": rdResponse.headers.get("Content-Type") || "application/json" }
+        });
+      } catch (error) {
+        return new Response(JSON.stringify({ error: "add_archive_torrent_failed", message: error.message }), {
+          status: 400, headers: { ...headers, "Content-Type": "application/json" }
+        });
+      }
+    }
+
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers });
     }
